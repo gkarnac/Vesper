@@ -154,7 +154,7 @@ h1.title{font-size:34px;font-weight:500;letter-spacing:.02em;line-height:1.1;mar
 <script>
 'use strict';
 // ───────────────────────── CONFIG ─────────────────────────
-const APP_VERSION = '9 déc. 17 h 45';
+const APP_VERSION = '12 déc. 17 h 15';
 const API = 'https://script.google.com/macros/s/AKfycbx49E1O2B0xSnjkFEh2TbCsn6rDSMFkiqoWRTWkRXWTMXL-Y_BmLOsrxjKHqb9KBrjeGg/exec';
 const MP3_BASE = 'https://gkarnac.github.io/ma-vie/';   // narrations des séances, hébergées avec Ma Vie
 const MA_VIE_URL = 'https://gkarnac.github.io/ma-vie/';
@@ -694,46 +694,75 @@ async function wakeOn() { try { if (navigator.wakeLock) wake = await navigator.w
 function wakeOff() { try { if (wake) wake.release(); } catch (e) {} wake = null; }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && S.play && !S.play.fini) wakeOn(); });
 
+// Les blocs passent par le moteur audio du navigateur (Web Audio) et non par un lecteur
+// de type balado : le téléphone les joue PAR-DESSUS la musique au lieu de l'arrêter.
+// Contrepartie : l'écran doit rester allumé (verrou d'écran déjà actif pendant un Passage).
+let AC = null; const BUF = new Map();
+function acOn() {
+  try {
+    if (!AC) { const C = window.AudioContext || window.webkitAudioContext; try { AC = new C({ sampleRate: 24000 }); } catch (e) { AC = new C(); } }
+    if (AC.state === 'suspended') AC.resume().catch(() => {});
+  } catch (e) { AC = null; }
+}
+function chargeMp3(f) {
+  if (!BUF.has(f)) BUF.set(f, fetch(MP3_BASE + f).then(r => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); })
+    .then(b => new Promise((ok, ko) => AC.decodeAudioData(b, ok, ko))).catch(e => { BUF.delete(f); throw e; }));
+  return BUF.get(f);
+}
+function garderMp3(P) {   // ne garde en mémoire que le bloc courant et le suivant
+  const garde = new Set(P.steps.slice(P.i, P.i + 6).filter(x => x.mp3).slice(0, 2).map(x => x.mp3));
+  for (const f of [...BUF.keys()]) if (!garde.has(f)) BUF.delete(f);
+  const nx = P.steps.slice(P.i + 1).find(x => x.mp3); if (nx && AC) chargeMp3(nx.mp3).catch(() => {});
+}
+let SRC = null;
+function srcStop() { if (SRC) { SRC.onended = null; try { SRC.stop(); } catch (e) {} SRC = null; } }
 function startPassage(n) {
-  narrStop();
-  const aud = $('aud');
+  narrStop(); acOn();
   S.play = { n, steps: passageDe(n).steps, i: -1, pause: false, fini: false, end: 0, rest: 0 };
-  // déverrouille l'audio sur ce geste de l'utilisateur
-  try { aud.src = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAESsAACJWAAACABAAZGF0YQAAAAA='; aud.play().catch(() => {}); } catch (e) {}
   wakeOn(); S.view = 'play'; window.scrollTo(0, 0); nextStep();
 }
 function nextStep() {
-  const P = S.play, aud = $('aud'); aud.onended = null; aud.onerror = null; aud.pause();
+  const P = S.play; srcStop();
   P.i++;
   if (P.i >= P.steps.length) { P.fini = true; clearInterval(P.iv); wakeOff(); drawPlay(); return; }
   const s = P.steps[P.i], d = (s.duree || s.pause) * 1000;
-  P.end = Date.now() + d; P.rest = d; P.pause = false; P.audioFail = false;
+  P.end = Date.now() + d; P.rest = d; P.pause = false; P.audioFail = false; P.charge = false;
+  if (AC && AC.state === 'suspended') AC.resume().catch(() => {});
   if (s.mp3) {
-    aud.src = MP3_BASE + s.mp3; aud.onended = () => { if (S.play === P && !P.pause) nextStep(); };
-    aud.onerror = () => { P.audioFail = true; toast('Audio indisponible — minuterie seulement'); };
-    aud.play().catch(() => { P.audioFail = true; });
-  }
+    if (!AC) { P.audioFail = true; toast('Audio indisponible — minuterie seulement'); }
+    else {
+      const i = P.i; P.charge = true;
+      chargeMp3(s.mp3).then(buf => {
+        if (S.play !== P || P.i !== i) return;
+        P.charge = false; const src = AC.createBufferSource(); src.buffer = buf; src.connect(AC.destination);
+        src.onended = () => { if (SRC === src && S.play === P && P.i === i) { SRC = null; nextStep(); } };
+        SRC = src; src.start(); P.end = Date.now() + buf.duration * 1000;
+        if (P.pause) { P.rest = buf.duration * 1000; AC.suspend().catch(() => {}); }
+        garderMp3(P);
+      }).catch(() => { if (S.play === P && P.i === i) { P.charge = false; P.audioFail = true; toast('Audio indisponible — minuterie seulement'); } });
+    }
+  } else if (AC) garderMp3(P);
   clearInterval(P.iv); P.iv = setInterval(tick, 250); drawPlay();
 }
 function tick() {
   const P = S.play; if (!P || P.pause || P.fini) return;
-  const s = P.steps[P.i], left = P.end - Date.now(), aud = $('aud');
+  const s = P.steps[P.i], left = P.end - Date.now();
   const el = $('tm'); if (el) el.textContent = fmt(Math.max(0, left));
   const tot = $('tot'); if (tot) tot.textContent = fmt(restTotal(Math.max(0, left)));
-  if (s.mp3 && !P.audioFail) { if (left < -15000) nextStep(); }       // l'audio fait foi ; garde-fou
+  if (s.mp3 && !P.audioFail) { if (P.charge) P.end += 250; else if (left < -15000) nextStep(); }   // l'audio fait foi ; garde-fou
   else if (left <= 0) { try { navigator.vibrate && navigator.vibrate(120); } catch (e) {} nextStep(); }
 }
 const fmt = ms => { const t = Math.ceil(ms / 1000), m = Math.floor(t / 60), s = t % 60; return String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0'); };
 function restTotal(leftMs) { const P = S.play; let t = leftMs; for (let k = P.i + 1; k < P.steps.length; k++) t += (P.steps[k].duree || P.steps[k].pause) * 1000; return t; }
 function togglePause() {
-  const P = S.play, aud = $('aud'), s = P.steps[P.i];
-  if (!P.pause) { P.rest = Math.max(0, P.end - Date.now()); P.pause = true; try { aud.pause(); } catch (e) {} }
-  else { P.end = Date.now() + P.rest; P.pause = false; if (s.mp3 && !P.audioFail) aud.play().catch(() => {}); }
+  const P = S.play;
+  if (!P.pause) { P.rest = Math.max(0, P.end - Date.now()); P.pause = true; if (AC) AC.suspend().catch(() => {}); }
+  else { P.end = Date.now() + P.rest; P.pause = false; if (AC) AC.resume().catch(() => {}); }
   drawPlay();
 }
 function passer() { nextStep(); }
 function quitter() { if (!confirm('Quitter le Passage sans enregistrer la séance ?')) return; stopPlay(); go('read', S.play.n); }
-function stopPlay() { const P = S.play; if (P) clearInterval(P.iv); try { $('aud').pause(); } catch (e) {} wakeOff(); }
+function stopPlay() { const P = S.play; if (P) clearInterval(P.iv); srcStop(); BUF.clear(); if (AC) AC.resume().catch(() => {}); wakeOff(); }
 function vPlayInit() { drawPlay(); }
 function drawPlay() {
   const P = S.play, a = $('app'); let h;
