@@ -67,6 +67,8 @@ h1.title{font-size:34px;font-weight:500;letter-spacing:.02em;line-height:1.1;mar
 .card h3{font-family:var(--mono);font-size:10px;letter-spacing:.2em;text-transform:uppercase;color:var(--txt3);font-weight:500;margin-bottom:10px}
 .bar{height:5px;background:rgba(255,255,255,.07);border-radius:3px;overflow:hidden;margin:8px 0}
 .bar>div{height:100%;background:linear-gradient(90deg,var(--dusk),var(--gold));transition:width .6s}
+.pyr{box-sizing:border-box;border:1px solid var(--line);border-radius:2px;padding:7px 10px;font-size:15px}.pyr.on{border-color:var(--gold)}.pyr.lock{opacity:.5}
+.pyr-s{font-family:var(--mono);font-size:10px;color:var(--txt3)}.bar.sob{height:3px}.bar.sob>div{background:var(--gold);opacity:.7}
 .row{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
 .mini{font-family:var(--mono);font-size:10.5px;letter-spacing:.03em;color:var(--cyan);border:1px solid var(--cyan);padding:7px 8px;border-radius:2px;background:rgba(75,198,255,.07);white-space:nowrap}
 .mini.bu{border-color:var(--mag);color:var(--mag);background:rgba(255,75,216,.07)}
@@ -154,7 +156,7 @@ h1.title{font-size:34px;font-weight:500;letter-spacing:.02em;line-height:1.1;mar
 <script>
 'use strict';
 // ───────────────────────── CONFIG ─────────────────────────
-const APP_VERSION = '12 déc. 17 h 15';
+const APP_VERSION = '20 déc. 11 h 00';
 const API = 'https://script.google.com/macros/s/AKfycbx49E1O2B0xSnjkFEh2TbCsn6rDSMFkiqoWRTWkRXWTMXL-Y_BmLOsrxjKHqb9KBrjeGg/exec';
 const MP3_BASE = 'https://gkarnac.github.io/ma-vie/';   // narrations des séances, hébergées avec Ma Vie
 const MA_VIE_URL = 'https://gkarnac.github.io/ma-vie/';
@@ -466,8 +468,9 @@ async function sync() {
 
 // ───────────────────────── PROGRESSION ─────────────────────────
 // Nombre de séances « Complété » depuis le départ, sans doublons (même règle que Ma Vie).
-function seancesFaites() {
-  const vus = new Set(), gardes = [];
+// Séances comptées, triées par date : la n-ième ouvre la scène n (sert aussi aux dates de la pyramide).
+function seancesComptees() {
+  const vus = new Set(), gardes = [], out = [];
   (S.wcSeances || []).forEach(x => {
     if (!x || x.statut !== 'Complété') return;
     const d = dstr(x.date); if (d < START) return;
@@ -476,10 +479,11 @@ function seancesFaites() {
     const t = parseInt(String(x.id || '').replace(/\D/g, ''), 10) || 0;
     const cle = d + '|' + x.type + '|' + x.duree;
     if (t && gardes.some(g => g.cle === cle && g.t && Math.abs(g.t - t) < 300000)) return;
-    vus.add(id); gardes.push({ cle, t });
+    vus.add(id); gardes.push({ cle, t }); out.push({ d, t });
   });
-  return vus.size;
+  return out.sort((a, b) => a.d < b.d ? -1 : a.d > b.d ? 1 : a.t - b.t);
 }
+function seancesFaites() { return seancesComptees().length; }
 function prochaineScene() { return Math.min(seancesFaites() + 1, TOTAL + 1); }
 // Version de la scène : « Nette » si la cible de jours sans alcool du niveau est atteinte sur les 7 derniers jours, sinon « Brume ».
 // Jours sans alcool requis sur 7 pour la version Nette, par chapitre (cible du niveau).
@@ -634,6 +638,44 @@ function narrPrep() {
 function narrToggle() { const n = $('narr'); if (n.paused) n.play().catch(() => narrBtn('Narration à venir', true)); else n.pause(); }
 function narrStop() { const n = $('narr'); try { n.pause(); } catch (e) {} }
 
+// ───────────────────── PYRAMIDE (tableau de progression, repris de Ma Vie) ─────────────────────
+// Un chapitre = un niveau. Le niveau se déduit des séances faites : même affichage sur tous les appareils.
+const NIVEAUX = {
+  0: { nom: 'Reprise',        dates: '9-22 nov',      charge: 'aucune',         critere: '5 séances par semaine pendant 2 semaines, douleur ≤ 3/10' },
+  1: { nom: 'Base aérobie',   dates: '23 nov-20 déc', charge: 'aucune',         critere: 'Zone 2 de 45 min en continu, rando de 12 km à RPE ≤ 5' },
+  2: { nom: 'Charge',         dates: '21 déc-31 jan', charge: '10 → 20 lb',     critere: '12 km avec 20 lb, douleur du lendemain ≤ 3 sur 2 sorties' },
+  3: { nom: 'Endurance',      dates: '1 fév-21 mars', charge: '20 → 30 lb',     critere: '2 jours de suite à 12 km avec 30 lb, récupération correcte' },
+  4: { nom: 'Spécifique WCT', dates: '22 mars-16 mai',charge: '30 → 45 lb',     critere: 'Week-end de 2 jours à 20 km+ par jour avec la charge cible' },
+  5: { nom: 'Affûtage',       dates: '17-30 mai',     charge: 'sac final pesé', critere: 'Cou stable, équipement prêt' },
+};
+function carteProgression() {
+  const liste = seancesComptees(), faits = liste.length, sob = joursSobres(), td = today();
+  const d0 = new Date(START + 'T00:00:00'), j = Math.floor((new Date(td + 'T00:00:00') - d0) / 864e5);
+  const sem = j < 0 ? 0 : Math.floor(j / 7) + 1;
+  // début d'un chapitre = date de la séance qui ouvre sa première scène (le 9 nov. pour le premier)
+  const debut = c => { const b = base(c); return b === 0 ? START : (liste[b] ? liste[b].d : null); };
+  const larg = [100, 93, 86, 78, 70, 62];
+  let h = '<div class="card"><h3>Pyramide · vers le West Coast Trail</h3>' +
+    '<div class="sub" style="margin-bottom:10px">' + (sem === 0 ? 'Départ le lundi 9 novembre' : sem > 29 ? 'Après la date prévue' : 'Semaine ' + sem + ' sur 29') +
+    ' · WCT provisoire le 1er juin 2027 · sac cible 30 à 45 lb</div>' +
+    '<div style="display:flex;flex-direction:column;align-items:center;gap:6px">' +
+    '<div class="pyr" style="width:50%;text-align:center">West Coast Trail<div class="sub">' + (CHAPS.find(c => c.id === 6) ? esc(CHAPS.find(c => c.id === 6).titre) + ' · ' : '') + '1er juin 2027</div></div>';
+  CHAPS.filter(c => NIVEAUX[c.id]).slice().reverse().forEach(c => {
+    const nv = NIVEAUX[c.id], b = base(c), tot = c.scenes.length;
+    const fc = Math.max(0, Math.min(tot, faits - b)), actif = faits >= b && faits < b + tot, fini = fc === tot;
+    const deb = debut(c), next = CHAPS[CHAPS.indexOf(c) + 1], fin = next ? debut(next) : null;
+    const semaines = Math.max(1, Math.round(tot / 9)), prevuS = (CLAIR_MIN[c.id] || 5) * semaines;
+    let fs = 0; if (deb) sob.forEach(d => { if (d >= deb && (!fin || d < fin) && d <= td) fs++; });
+    h += '<div class="pyr' + (actif ? ' on' : '') + (!deb ? ' lock' : '') + '" style="width:' + larg[c.id] + '%">' +
+      '<div class="row" style="flex-wrap:nowrap"><span>' + (fini ? '✓ ' : '') + 'N' + c.id + ' · ' + nv.nom + '</span><span class="sub">' + fc + ' / ' + tot + '</span></div>' +
+      '<div class="bar" style="margin:5px 0 4px"><div style="width:' + (100 * fc / tot) + '%"></div></div>' +
+      '<div class="row pyr-s"><span>Sans alcool</span><span>' + fs + ' / ' + prevuS + '</span></div>' +
+      '<div class="bar sob" style="margin:2px 0 4px"><div style="width:' + Math.min(100, 100 * fs / prevuS) + '%"></div></div>' +
+      '<div class="pyr-s">' + nv.dates + ' · ' + nv.charge + (actif ? '<br>Critère : ' + esc(nv.critere) + ' · ' + (CLAIR_MIN[c.id] || 5) + ' jours sans alcool par semaine' : '') + '</div></div>';
+  });
+  return h + '</div></div>';
+}
+
 function vHome() {
   const faits = seancesFaites(), next = prochaineScene(), fini = next > TOTAL;
   const cur = Math.min(next, TOTAL), L = loc(cur), CH = L.c, b = base(CH), sc = L.sc, tot = CH.scenes.length;
@@ -657,6 +699,7 @@ function vHome() {
   h += '<div class="card"><h3>Clarté · jours sans alcool</h3><div class="row"><div style="font-size:20px">Série : ' + serie + ' jour' + (serie > 1 ? 's' : '') + '</div><div class="sub">' + clarte + ' / ' + CLARTE_MAX + '</div></div>' +
        '<div class="bar"><div style="width:' + (clarte / CLARTE_MAX * 100) + '%"></div></div>' +
        '<div style="margin-top:8px">' + sob(hier) + sob(td) + '</div></div>';
+  h += carteProgression();
   h += '<div class="card"><h3>Scènes · ' + chapNom(CH).toLowerCase() + '</h3><div class="list">' + CH.scenes.map(s => {
     const g = b + s.n, st = g <= faits ? 'done' : g === next ? 'cur' : 'lock';
     return '<button class="li ' + (st === 'lock' ? 'lock' : st === 'cur' ? 'cur' : '') + '" onclick="go(\'read\',' + g + ')"><span class="n">' + String(s.n).padStart(2, '0') + '</span><span class="t">' + (st === 'lock' ? '· · ·' : esc(s.titre)) + '</span>' + (st === 'done' ? '<span class="c">✓</span>' : '') + '</button>'; }).join('') + '</div>' +
