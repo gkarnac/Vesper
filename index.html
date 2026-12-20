@@ -156,7 +156,7 @@ h1.title{font-size:34px;font-weight:500;letter-spacing:.02em;line-height:1.1;mar
 <script>
 'use strict';
 // ───────────────────────── CONFIG ─────────────────────────
-const APP_VERSION = '20 déc. 11 h 00';
+const APP_VERSION = '20 déc. 11 h 50';
 const API = 'https://script.google.com/macros/s/AKfycbx49E1O2B0xSnjkFEh2TbCsn6rDSMFkiqoWRTWkRXWTMXL-Y_BmLOsrxjKHqb9KBrjeGg/exec';
 const MP3_BASE = 'https://gkarnac.github.io/ma-vie/';   // narrations des séances, hébergées avec Ma Vie
 const MA_VIE_URL = 'https://gkarnac.github.io/ma-vie/';
@@ -706,7 +706,7 @@ function vHome() {
        CHAPS.filter(c => c !== CH && base(c) < faits).map(c => '<button class="mini off" style="margin-top:10px" onclick="go(\'read\',' + (base(c) + 1) + ')">Relire · ' + chapNom(c) + ' · ' + esc(c.titre) + '</button>').join(' ') + '</div>';
   if (CH.id >= 5) h += carteHorsLigne();
   h += '<div class="foot">version ' + APP_VERSION + ' · ' + (S.wcSeances || []).length + ' séances lues' + (S.pending.length ? ' · ' + S.pending.length + ' en attente d\'envoi' : '') +
-       '<br><a href="' + MA_VIE_URL + '">Ouvrir Ma Vie</a></div></div>';
+       '</div></div>';
   return h;
 }
 
