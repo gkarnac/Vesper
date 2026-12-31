@@ -156,7 +156,7 @@ h1.title{font-size:34px;font-weight:500;letter-spacing:.02em;line-height:1.1;mar
 <script>
 'use strict';
 // ───────────────────────── CONFIG ─────────────────────────
-const APP_VERSION = '31 déc. 13 h 55';
+const APP_VERSION = '31 déc. 14 h 05';
 const API = 'https://script.google.com/macros/s/AKfycbx49E1O2B0xSnjkFEh2TbCsn6rDSMFkiqoWRTWkRXWTMXL-Y_BmLOsrxjKHqb9KBrjeGg/exec';
 const MP3_BASE = 'https://gkarnac.github.io/ma-vie/';   // narrations des séances, hébergées avec Ma Vie
 const MA_VIE_URL = 'https://gkarnac.github.io/ma-vie/';
@@ -375,11 +375,11 @@ const passageDe = g => { const L = loc(g); return L.c.id === 0 ? PASSAGES[(L.n -
 function planB(n) {
   const p = passageDe(n), r = p.steps[0];
   if (!r || !r.timer || !/^Rando — /.test(r.timer)) return null;
-  const m = r.timer.match(/sac de ([\d,]+) lb/), sac = m ? 'Avec le sac de ' + m[1] + ' lb' : 'Sans sac';
-  const bloc = k => tm('Montées sur boîte — bloc ' + k + ' / 4', 480, sac + ' · alterne les jambes à ton rythme');
+  const m = r.timer.match(/sac de ([\d,]+) lb/), sac = m ? 'sac de ' + m[1] + ' lb' : 'sans sac';
   const der = p.steps[p.steps.length - 1], yoga = der && der.mp3 === 'dimanche-yoga.mp3';
-  return { type: p.type.split(' — ')[0] + ' — Plan B maison', steps: [WARM, ps(30), bloc(1), ps(120), bloc(2), ps(120), bloc(3), ps(120), bloc(4), ps(60),
-    tm('Mollets sur la pointe des pieds', 180, '2 séries · lent et contrôlé'), ps(30)].concat(yoga ? [der] : [tm('Luk Dim Boon Kwan — Tam Lai', 600, 'Léger')]) };
+  return { type: p.type.split(' — ')[0] + ' — Plan B maison', steps: [WARM, ps(30),
+    mp('planb-maison.mp3', 'Montées sur boîte 4 × 8 min + mollets · ' + sac, 2521, [['ex-027', 'Montées sur boîte']]), ps(30)]
+    .concat(yoga ? [der] : [tm('Luk Dim Boon Kwan — Tam Lai', 600, 'Léger')]) };
 }
 function descN1(w) {
   return ['Formes Tam Lai + circuit hanches', 'Marche Z2 ' + Z2[w] + ' min + circuit cervical + transverse', 'Force A · pompes, tirages, circuit épaules', 'Physio B + circuit tronc',
