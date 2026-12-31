@@ -156,7 +156,7 @@ h1.title{font-size:34px;font-weight:500;letter-spacing:.02em;line-height:1.1;mar
 <script>
 'use strict';
 // ───────────────────────── CONFIG ─────────────────────────
-const APP_VERSION = '31 déc. 13 h 35';
+const APP_VERSION = '31 déc. 13 h 55';
 const API = 'https://script.google.com/macros/s/AKfycbx49E1O2B0xSnjkFEh2TbCsn6rDSMFkiqoWRTWkRXWTMXL-Y_BmLOsrxjKHqb9KBrjeGg/exec';
 const MP3_BASE = 'https://gkarnac.github.io/ma-vie/';   // narrations des séances, hébergées avec Ma Vie
 const MA_VIE_URL = 'https://gkarnac.github.io/ma-vie/';
@@ -370,6 +370,17 @@ function passageN6(n) {
 const descN6 = () => [1, 2, 3, 4, 5, 6, 7].map(d => 'Jour ' + d + ' · étape de la WCT, environ 10 km' + (d === 7 ? ' · arrivée' : ''));
 const PLAN6 = [0, 1, 2, 3, 4, 5, 6].map(p => [{ m: 'Journée', p }]);
 const passageDe = g => { const L = loc(g); return L.c.id === 0 ? PASSAGES[(L.n - 1) % 9] : L.c.id === 1 ? passageN1(L.n) : L.c.id === 2 ? passageN2(L.n) : L.c.id === 3 ? passageN3(L.n) : L.c.id === 4 ? passageN4(L.n) : L.c.id === 5 ? passageN5(L.n) : passageN6(L.n); };
+// Plan B (mauvais temps, 31 déc. 2026) : remplace une rando par environ 60 min à la maison.
+// Même scène : la séance compte comme la rando et l'histoire avance pareil.
+function planB(n) {
+  const p = passageDe(n), r = p.steps[0];
+  if (!r || !r.timer || !/^Rando — /.test(r.timer)) return null;
+  const m = r.timer.match(/sac de ([\d,]+) lb/), sac = m ? 'Avec le sac de ' + m[1] + ' lb' : 'Sans sac';
+  const bloc = k => tm('Montées sur boîte — bloc ' + k + ' / 4', 480, sac + ' · alterne les jambes à ton rythme');
+  const der = p.steps[p.steps.length - 1], yoga = der && der.mp3 === 'dimanche-yoga.mp3';
+  return { type: p.type.split(' — ')[0] + ' — Plan B maison', steps: [WARM, ps(30), bloc(1), ps(120), bloc(2), ps(120), bloc(3), ps(120), bloc(4), ps(60),
+    tm('Mollets sur la pointe des pieds', 180, '2 séries · lent et contrôlé'), ps(30)].concat(yoga ? [der] : [tm('Luk Dim Boon Kwan — Tam Lai', 600, 'Léger')]) };
+}
 function descN1(w) {
   return ['Formes Tam Lai + circuit hanches', 'Marche Z2 ' + Z2[w] + ' min + circuit cervical + transverse', 'Force A · pompes, tirages, circuit épaules', 'Physio B + circuit tronc',
     'Kicks + Muk Yan Jong + Baat Jaam Do + transverse', 'Marche Z2 ' + Z2[w] + ' min + retour au calme + transverse', 'Force B · épaules, hanches + Siu Lim Tao ' + (w % 2 ? 'Chan Wah Shun' : 'Ip Man'),
@@ -536,9 +547,9 @@ async function marquerBu(jour) {
   S.pending.push({ kind: 'journal', payload: entry }); jset(PEND_KEY, S.pending);
   await flushPending(); toast(S.pending.length ? 'Sauvegardé ici — envoi plus tard' : 'Alcool noté'); render();
 }
-async function enregistrerSeance(n, rpe, suivi) {
+async function enregistrerSeance(n, rpe, suivi, b) {
   if (Date.now() - (S._derniere || 0) < 5000) return; S._derniere = Date.now();
-  const p = passageDe(n);
+  const p = (b && planB(n)) || passageDe(n);
   const seance = { id: 'S' + Date.now(), date: today(), type: p.type, statut: 'Complété', rpe: rpe || null, duree: dureeMin(p), log: [] };
   S.wcSeances.push(seance); saveCache();
   S.pending.push({ kind: 'seance', payload: seance });
@@ -724,7 +735,8 @@ function vRead() {
        p.lignes.map(l => '<div>' + esc(l) + '</div>').join('') + '</div><div class="pl" style="margin-top:8px;color:var(--txt3)">≈ ' + dureeMin(pa) + ' min au total</div></div>';
   h += '<div class="wrap">';
   if (n <= faits) h += '<div class="btn ghost" style="text-align:center">✓ Passage accompli</div>';
-  else if (n === next) h += '<button class="btn" onclick="startPassage(' + n + ')">Commencer le Passage</button>';
+  else if (n === next) { h += '<button class="btn" onclick="startPassage(' + n + ')">Commencer le Passage</button>';
+    const pb = planB(n); if (pb) h += '<button class="mini off" style="margin-top:10px;width:100%" onclick="startPassage(' + n + ',1)">Plan B · mauvais temps — ' + dureeMin(pb) + ' min à la maison</button>'; }
   else h += '<div class="btn ghost" style="text-align:center">Passage verrouillé</div>';
   h += '<div class="row" style="margin-top:14px"><button class="mini off" ' + (n > 1 ? '' : 'disabled') + ' onclick="go(\'read\',' + (n - 1) + ')">‹ Précédente</button>' +
        '<button class="mini off" ' + (n < TOTAL && n < next ? '' : 'disabled') + ' onclick="go(\'read\',' + (n + 1) + ')">Suivante ›</button></div></div>';
@@ -759,9 +771,9 @@ function garderMp3(P) {   // ne garde en mémoire que le bloc courant et le suiv
 }
 let SRC = null;
 function srcStop() { if (SRC) { SRC.onended = null; try { SRC.stop(); } catch (e) {} SRC = null; } }
-function startPassage(n) {
+function startPassage(n, b) {
   narrStop(); acOn();
-  S.play = { n, steps: passageDe(n).steps, i: -1, pause: false, fini: false, end: 0, rest: 0 };
+  S.play = { n, b: !!b, steps: (b ? planB(n) : passageDe(n)).steps, i: -1, pause: false, fini: false, end: 0, rest: 0 };
   wakeOn(); S.view = 'play'; window.scrollTo(0, 0); nextStep();
 }
 function nextStep() {
@@ -856,7 +868,7 @@ async function terminer(sansSuivi) {
   if (!sansSuivi && sv.pain == null) { toast('Choisis un niveau de douleur (ou enregistre sans le suivi).'); return; }
   const note = ($('sv-note') || {}).value || '';
   stopPlay();
-  await enregistrerSeance(n, sv.rpe, sansSuivi ? null : { pain: sv.pain, locs: sv.locs || [], evals: sv.evals || {}, note: note.trim() });
+  await enregistrerSeance(n, sv.rpe, sansSuivi ? null : { pain: sv.pain, locs: sv.locs || [], evals: sv.evals || {}, note: note.trim() }, P.b);
   S.play = null;
   const next = prochaineScene(); S.lues[n] = 1; jset(LUE_KEY, S.lues);
   go(next <= TOTAL ? 'read' : 'home', next <= TOTAL ? next : 0);
