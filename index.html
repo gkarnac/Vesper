@@ -156,7 +156,7 @@ h1.title{font-size:34px;font-weight:500;letter-spacing:.02em;line-height:1.1;mar
 <script>
 'use strict';
 // ───────────────────────── CONFIG ─────────────────────────
-const APP_VERSION = '31 déc. 14 h 05';
+const APP_VERSION = '2 janv. 9 h 40';
 const API = 'https://script.google.com/macros/s/AKfycbx49E1O2B0xSnjkFEh2TbCsn6rDSMFkiqoWRTWkRXWTMXL-Y_BmLOsrxjKHqb9KBrjeGg/exec';
 const MP3_BASE = 'https://gkarnac.github.io/ma-vie/';   // narrations des séances, hébergées avec Ma Vie
 const MA_VIE_URL = 'https://gkarnac.github.io/ma-vie/';
@@ -721,6 +721,11 @@ function vHome() {
   return h;
 }
 
+// Les lignes du Passage viennent des étapes réelles (2 janv. 2027) : le texte des chapitres
+// datait d'avant la physio de Mélanie (ex. « circuit gainage » au lieu du circuit tronc).
+function lignesPassage(pa) {
+  return pa.steps.filter(x => !('pause' in x)).map(x => (x.nom || x.timer) + ' (' + Math.max(1, Math.round(x.duree / 60)) + ' min)' + (x.detail ? ' · ' + x.detail : ''));
+}
 function vRead() {
   const n = S.scene, L = loc(n), CH = L.c, sc = L.sc, next = prochaineScene(), faits = seancesFaites();
   const brume = !!(sc.brume && !versionNette(n)), paras = brume ? sc.brume : sc.paras;
@@ -732,7 +737,7 @@ function vRead() {
        '<label class="sub" style="display:flex;align-items:center;gap:6px"><input type="checkbox" ' + (narrAuto() ? 'checked' : '') + ' onchange="narrSetAuto(this.checked)"> lecture auto</label></div>';
   h += paras.map((t, i) => '<p style="animation-delay:' + (0.3 + i * 0.9) + 's">' + esc(t) + '</p>').join('') + '</div>';
   h += '<div class="passage" style="animation-delay:' + (0.6 + paras.length * 0.9) + 's"><div class="ph">Passage ' + String(L.n).padStart(2, '0') + '</div><div class="pt">' + esc(p.titre) + '</div><div class="pl">' +
-       p.lignes.map(l => '<div>' + esc(l) + '</div>').join('') + '</div><div class="pl" style="margin-top:8px;color:var(--txt3)">≈ ' + dureeMin(pa) + ' min au total</div></div>';
+       lignesPassage(pa).map(l => '<div>' + esc(l) + '</div>').join('') + '</div><div class="pl" style="margin-top:8px;color:var(--txt3)">≈ ' + dureeMin(pa) + ' min au total</div></div>';
   h += '<div class="wrap">';
   if (n <= faits) h += '<div class="btn ghost" style="text-align:center">✓ Passage accompli</div>';
   else if (n === next) { h += '<button class="btn" onclick="startPassage(' + n + ')">Commencer le Passage</button>';
